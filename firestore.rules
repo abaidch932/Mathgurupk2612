@@ -1,0 +1,266 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'abaidch932.press@gmail.com' ||
+        exists(/databases/$(database)/documents/admin_users/$(request.auth.uid))
+      );
+    }
+
+    function isSafeUrl(url) {
+      return url is string && url.size() >= 8 && url.size() <= 1000 && url.matches('^https?://.+');
+    }
+
+    function isValidSlug(slug) {
+      return slug is string && slug.size() >= 1 && slug.size() <= 60 && slug.matches('^[a-z0-9-]+$');
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.size() >= 5 && email.size() <= 160 && email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidClass(data) {
+      return data.keys().hasAll(['name', 'slug', 'title', 'description', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['name', 'slug', 'title', 'description', 'order', 'createdAt', 'updatedAt'])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && isValidSlug(data.slug)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.description is string && data.description.size() <= 500
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChapter(data) {
+      return data.keys().hasAll(['classId', 'chapterNumber', 'name', 'description', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['classId', 'chapterNumber', 'name', 'description', 'order', 'createdAt', 'updatedAt'])
+        && isValidId(data.classId)
+        && data.chapterNumber is string && data.chapterNumber.size() >= 1 && data.chapterNumber.size() <= 20
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.description is string && data.description.size() <= 500
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExercise(data) {
+      return data.keys().hasAll(['classId', 'chapterId', 'exerciseNumber', 'name', 'overview', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['classId', 'chapterId', 'exerciseNumber', 'name', 'overview', 'order', 'createdAt', 'updatedAt'])
+        && isValidId(data.classId)
+        && isValidId(data.chapterId)
+        && data.exerciseNumber is string && data.exerciseNumber.size() >= 1 && data.exerciseNumber.size() <= 30
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.overview is string && data.overview.size() <= 1500
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuestion(data) {
+      return data.keys().hasAll(['classId', 'chapterId', 'exerciseId', 'questionNumber', 'questionText', 'solutionText', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['classId', 'chapterId', 'exerciseId', 'questionNumber', 'questionText', 'solutionText', 'order', 'createdAt', 'updatedAt'])
+        && isValidId(data.classId)
+        && isValidId(data.chapterId)
+        && isValidId(data.exerciseId)
+        && data.questionNumber is string && data.questionNumber.size() >= 1 && data.questionNumber.size() <= 30
+        && data.questionText is string && data.questionText.size() >= 1 && data.questionText.size() <= 2000
+        && data.solutionText is string && data.solutionText.size() >= 1 && data.solutionText.size() <= 6000
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyMaterial(data) {
+      return data.keys().hasAll(['classId', 'chapterId', 'exerciseId', 'type', 'title', 'url', 'order', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['classId', 'chapterId', 'exerciseId', 'type', 'title', 'url', 'order', 'createdAt', 'updatedAt'])
+        && isValidId(data.classId)
+        && isValidId(data.chapterId)
+        && isValidId(data.exerciseId)
+        && data.type in ['pdf', 'youtube']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && isSafeUrl(data.url)
+        && data.order is number && data.order >= 0 && data.order <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidComment(data) {
+      return data.keys().hasAll(['targetType', 'targetId', 'targetTitle', 'studentName', 'body', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['targetType', 'targetId', 'targetTitle', 'studentName', 'body', 'status', 'createdAt', 'updatedAt'])
+        && data.targetType in ['class', 'chapter', 'exercise', 'general']
+        && isValidId(data.targetId)
+        && data.targetTitle is string && data.targetTitle.size() >= 1 && data.targetTitle.size() <= 200
+        && data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 80
+        && data.body is string && data.body.size() >= 4 && data.body.size() <= 1000
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContactMessage(data) {
+      return data.keys().hasAll(['name', 'email', 'subject', 'message', 'createdAt'])
+        && data.keys().hasOnly(['name', 'email', 'subject', 'message', 'createdAt'])
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && isValidEmail(data.email)
+        && data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 160
+        && data.message is string && data.message.size() >= 10 && data.message.size() <= 2000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminUser(data) {
+      return data.keys().hasAll(['email', 'displayName', 'role', 'createdAt'])
+        && data.keys().hasOnly(['email', 'displayName', 'role', 'createdAt'])
+        && isValidEmail(data.email)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role == 'admin'
+        && data.createdAt is timestamp;
+    }
+
+    // --- Startup Connection Check ---
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // --- Public Learning Curriculum (Admin Write, Public Read) ---
+    match /classes/{classId} {
+      allow get: if isValidId(classId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(classId) && isValidClass(incoming())
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(classId) && isValidClass(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'slug', 'title', 'description', 'order', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(classId);
+    }
+
+    match /chapters/{chapterId} {
+      allow get: if isValidId(chapterId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(chapterId) && isValidChapter(incoming())
+        && exists(/databases/$(database)/documents/classes/$(incoming().classId))
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(chapterId) && isValidChapter(incoming())
+        && incoming().classId == existing().classId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['chapterNumber', 'name', 'description', 'order', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(chapterId);
+    }
+
+    match /exercises/{exerciseId} {
+      allow get: if isValidId(exerciseId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(exerciseId) && isValidExercise(incoming())
+        && exists(/databases/$(database)/documents/classes/$(incoming().classId))
+        && exists(/databases/$(database)/documents/chapters/$(incoming().chapterId))
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(exerciseId) && isValidExercise(incoming())
+        && incoming().classId == existing().classId
+        && incoming().chapterId == existing().chapterId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['exerciseNumber', 'name', 'overview', 'order', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(exerciseId);
+    }
+
+    match /questions/{questionId} {
+      allow get: if isValidId(questionId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(questionId) && isValidQuestion(incoming())
+        && exists(/databases/$(database)/documents/exercises/$(incoming().exerciseId))
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(questionId) && isValidQuestion(incoming())
+        && incoming().classId == existing().classId
+        && incoming().chapterId == existing().chapterId
+        && incoming().exerciseId == existing().exerciseId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['questionNumber', 'questionText', 'solutionText', 'order', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(questionId);
+    }
+
+    match /study_materials/{materialId} {
+      allow get: if isValidId(materialId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(materialId) && isValidStudyMaterial(incoming())
+        && exists(/databases/$(database)/documents/exercises/$(incoming().exerciseId))
+        && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(materialId) && isValidStudyMaterial(incoming())
+        && incoming().classId == existing().classId
+        && incoming().chapterId == existing().chapterId
+        && incoming().exerciseId == existing().exerciseId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['type', 'title', 'url', 'order', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(materialId);
+    }
+
+    // --- Student Comments (Public submit as pending; public reads approved only) ---
+    match /comments/{commentId} {
+      allow get: if isValidId(commentId) && (existing().status == 'approved' || isAdmin());
+      allow list: if resource.data.status == 'approved' || isAdmin();
+      allow create: if isValidId(commentId) && isValidComment(incoming())
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(commentId) && isValidComment(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().targetType == existing().targetType
+        && incoming().targetId == existing().targetId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(commentId);
+    }
+
+    // --- Private Contact Messages (Public submit, Admin-only read/delete) ---
+    match /contact_messages/{messageId} {
+      allow create: if isValidId(messageId) && isValidContactMessage(incoming())
+        && incoming().createdAt == request.time;
+      allow get: if isAdmin() && isValidId(messageId);
+      allow list: if isAdmin();
+      allow delete: if isAdmin() && isValidId(messageId);
+    }
+
+    // --- Admin Allowlist (Strict Admin-only Access) ---
+    match /admin_users/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(uid) && isValidAdminUser(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'role']);
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+  }
+}
